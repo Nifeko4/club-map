@@ -116,11 +116,27 @@
     font-family: sans-serif;
     font-size: 13px;
     padding: 12px;
-    width: 220px;
+    width: 260px;
+    max-height: 80vh;
+    overflow-y: auto;
     display: none;
   }
   #style-panel.open { display: block; }
-  #style-panel h4 { margin: 0 0 8px; font-size: 13px; }
+  #style-panel h4 { margin: 14px 0 8px; font-size: 13px; }
+  #style-panel h4:first-child { margin-top: 0; }
+  #style-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+  #style-tabs button {
+    flex: 1;
+    border: 1px solid #ddd;
+    background: #f7f7f7;
+    border-radius: 4px;
+    padding: 5px 2px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  #style-tabs button.active { background: #2ecc71; color: white; border-color: #2ecc71; }
+  .style-tab-content { display: none; }
+  .style-tab-content.active { display: block; }
   .style-row {
     display: flex;
     align-items: center;
@@ -151,6 +167,47 @@
     cursor: pointer;
     font-size: 14px;
     padding: 0 2px;
+  }
+  .slider-row { margin: 10px 0; }
+  .slider-row label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #444;
+    margin-bottom: 3px;
+  }
+  .slider-row input[type="range"] { width: 100%; }
+  .slider-row .row-with-color { display: flex; align-items: center; gap: 8px; }
+  .slider-row .row-with-color input[type="range"] { flex: 1; }
+  .icon-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 6px 0;
+    gap: 6px;
+  }
+  .icon-row .icon-label { flex: 1; font-size: 12px; }
+  .icon-row .icon-preview {
+    width: 22px; height: 22px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    object-fit: contain;
+    background: #fafafa;
+  }
+  .icon-row button.icon-clear {
+    border: none;
+    background: none;
+    color: #c0392b;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .icon-upload-btn {
+    font-size: 11px;
+    padding: 3px 6px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    background: #f7f7f7;
+    cursor: pointer;
   }
   #style-panel .actions {
     display: flex;
@@ -185,13 +242,63 @@
 <div id="reload-hint" onclick="location.reload()">⟳ Обновить данные</div>
 <div id="style-toggle">🎨</div>
 <div id="style-panel">
-  <h4>Цвета по статусу</h4>
-  <div id="style-rows"></div>
-  <div class="actions">
-    <button id="style-add">+ Добавить</button>
-    <button id="style-reset">Сбросить</button>
+  <div id="style-tabs">
+    <button data-tab="colors" class="active">Цвета</button>
+    <button data-tab="polygons">Полигоны</button>
+    <button data-tab="lines">Линии</button>
+    <button data-tab="points">Точки</button>
+    <button data-tab="icons">Значки</button>
   </div>
-  <div class="hint">Изменения сохраняются в этом браузере и применяются сразу на карте.</div>
+
+  <div class="style-tab-content active" data-tab-content="colors">
+    <div id="style-rows"></div>
+    <div class="actions">
+      <button id="style-add">+ Добавить</button>
+      <button id="style-reset">Сбросить</button>
+    </div>
+  </div>
+
+  <div class="style-tab-content" data-tab-content="polygons">
+    <div class="slider-row">
+      <label><span>Прозрачность заливки</span><span id="val-polygonFillOpacity"></span></label>
+      <input type="range" id="polygonFillOpacity" min="0" max="1" step="0.05">
+    </div>
+    <div class="slider-row">
+      <label><span>Толщина обводки</span><span id="val-polygonOutlineWidth"></span></label>
+      <div class="row-with-color">
+        <input type="range" id="polygonOutlineWidth" min="0" max="8" step="0.5">
+        <input type="color" id="polygonOutlineColor">
+      </div>
+    </div>
+  </div>
+
+  <div class="style-tab-content" data-tab-content="lines">
+    <div class="slider-row">
+      <label><span>Толщина линий</span><span id="val-lineWidth"></span></label>
+      <input type="range" id="lineWidth" min="1" max="12" step="0.5">
+    </div>
+  </div>
+
+  <div class="style-tab-content" data-tab-content="points">
+    <div class="slider-row">
+      <label><span>Размер точки</span><span id="val-pointRadius"></span></label>
+      <input type="range" id="pointRadius" min="2" max="20" step="1">
+    </div>
+    <div class="slider-row">
+      <label><span>Толщина обводки</span><span id="val-pointStrokeWidth"></span></label>
+      <div class="row-with-color">
+        <input type="range" id="pointStrokeWidth" min="0" max="6" step="0.5">
+        <input type="color" id="pointStrokeColor">
+      </div>
+    </div>
+  </div>
+
+  <div class="style-tab-content" data-tab-content="icons">
+    <div id="icon-rows"></div>
+    <div class="hint">Загрузи свой значок (SVG или PNG, лучше квадратный) для каждого статуса точек — заменит собой цветной кружок. Без значка статус останется кружком выбранного цвета.</div>
+  </div>
+
+  <div class="hint" style="margin-top:12px;">Все изменения сохраняются в этом браузере и применяются сразу на карте.</div>
 </div>
 <div id="legend"></div>
 <div id="attribution">Спутник: Esri, Maxar, Earthstar Geographics</div>
@@ -237,6 +344,49 @@
   }
 
   let STATUS_COLORS = loadStatusColors();
+
+  // ===== Настройки геометрии слоёв (прозрачность, толщины, обводки) =====
+  const DEFAULT_LAYER_STYLE = {
+    polygonFillOpacity: 0.45,
+    polygonOutlineColor: '#333333',
+    polygonOutlineWidth: 1.5,
+    lineWidth: 3,
+    pointRadius: 7,
+    pointStrokeColor: '#333333',
+    pointStrokeWidth: 1.5
+  };
+  const LAYER_STYLE_KEY = 'karta-kluba-layer-style';
+
+  function loadLayerStyle() {
+    try {
+      const saved = localStorage.getItem(LAYER_STYLE_KEY);
+      if (saved) return { ...DEFAULT_LAYER_STYLE, ...JSON.parse(saved) };
+    } catch (e) {}
+    return { ...DEFAULT_LAYER_STYLE };
+  }
+  function saveLayerStyle(style) {
+    localStorage.setItem(LAYER_STYLE_KEY, JSON.stringify(style));
+  }
+  let LAYER_STYLE = loadLayerStyle();
+
+  // ===== Пользовательские значки для точек (по статусу) =====
+  // Хранятся как data URL (base64) — картинка целиком лежит в localStorage.
+  const ICONS_KEY = 'karta-kluba-icons';
+  function loadIcons() {
+    try {
+      const saved = localStorage.getItem(ICONS_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return {};
+  }
+  function saveIcons(icons) {
+    try {
+      localStorage.setItem(ICONS_KEY, JSON.stringify(icons));
+    } catch (e) {
+      alert('Не удалось сохранить значок — возможно, он слишком большой. Попробуй файл поменьше.');
+    }
+  }
+  let ICONS = loadIcons();
 
   const SCHEME_STYLE = {
     version: 8,
@@ -313,7 +463,27 @@
 
     let loadedData = {};
 
+    async function registerIconImages() {
+      const entries = Object.entries(ICONS);
+      await Promise.all(entries.map(([status, dataUrl]) => {
+        const imgId = 'icon-' + status;
+        if (map.hasImage(imgId)) return Promise.resolve();
+        return new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            try {
+              if (!map.hasImage(imgId)) map.addImage(imgId, img);
+            } catch (e) { console.warn('Не удалось добавить значок для', status, e); }
+            resolve();
+          };
+          img.onerror = () => { console.warn('Не удалось загрузить значок для', status); resolve(); };
+          img.src = dataUrl;
+        });
+      }));
+    }
+
     async function addAllLayers() {
+      await registerIconImages();
       for (const [key, cfg] of Object.entries(DATA_FILES)) {
         if (map.getSource(key)) continue;
 
@@ -333,41 +503,60 @@
         if (cfg.type === 'polygon') {
           map.addLayer({
             id: key + '-fill', type: 'fill', source: key,
-            paint: { 'fill-color': buildColorExpression(), 'fill-opacity': 0.45 }
+            paint: { 'fill-color': buildColorExpression(), 'fill-opacity': LAYER_STYLE.polygonFillOpacity }
           });
           map.addLayer({
             id: key + '-outline', type: 'line', source: key,
-            paint: { 'line-color': '#333', 'line-width': 1.5 }
+            paint: { 'line-color': LAYER_STYLE.polygonOutlineColor, 'line-width': LAYER_STYLE.polygonOutlineWidth }
           });
         } else if (cfg.type === 'line') {
           map.addLayer({
             id: key + '-line', type: 'line', source: key,
-            paint: { 'line-color': buildColorExpression(), 'line-width': 3 }
+            paint: { 'line-color': buildColorExpression(), 'line-width': LAYER_STYLE.lineWidth }
           });
         } else if (cfg.type === 'point') {
+          const iconStatuses = Object.keys(ICONS);
+          // Кружки — для статусов без загруженного значка
           map.addLayer({
             id: key + '-circle', type: 'circle', source: key,
+            filter: iconStatuses.length
+              ? ['!', ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]]
+              : true,
             paint: {
               'circle-color': buildColorExpression(),
-              'circle-radius': 7,
-              'circle-stroke-color': '#333',
-              'circle-stroke-width': 1.5
+              'circle-radius': LAYER_STYLE.pointRadius,
+              'circle-stroke-color': LAYER_STYLE.pointStrokeColor,
+              'circle-stroke-width': LAYER_STYLE.pointStrokeWidth
+            }
+          });
+          // Значки — для статусов, у которых загружен свой значок
+          map.addLayer({
+            id: key + '-icons', type: 'symbol', source: key,
+            filter: iconStatuses.length
+              ? ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]
+              : ['==', ['get', 'Статус'], '__none__'],
+            layout: {
+              'icon-image': ['concat', 'icon-', ['to-string', ['get', 'Статус']]],
+              'icon-size': 1,
+              'icon-allow-overlap': true
             }
           });
         }
 
-        const clickLayerId = cfg.type === 'polygon' ? key + '-fill'
-                            : cfg.type === 'line' ? key + '-line'
-                            : key + '-circle';
+        const clickLayerIds = cfg.type === 'polygon' ? [key + '-fill']
+                            : cfg.type === 'line' ? [key + '-line']
+                            : [key + '-circle', key + '-icons'];
 
-        map.on('click', clickLayerId, (e) => {
-          new maplibregl.Popup()
-            .setLngLat(e.lngLat)
-            .setHTML(popupHtml(e.features[0].properties))
-            .addTo(map);
+        clickLayerIds.forEach(id => {
+          map.on('click', id, (e) => {
+            new maplibregl.Popup()
+              .setLngLat(e.lngLat)
+              .setHTML(popupHtml(e.features[0].properties))
+              .addTo(map);
+          });
+          map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
+          map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
         });
-        map.on('mouseenter', clickLayerId, () => { map.getCanvas().style.cursor = 'pointer'; });
-        map.on('mouseleave', clickLayerId, () => { map.getCanvas().style.cursor = ''; });
       }
     }
 
@@ -376,13 +565,38 @@
       Object.entries(DATA_FILES).forEach(([key, cfg]) => {
         if (cfg.type === 'polygon' && map.getLayer(key + '-fill')) {
           map.setPaintProperty(key + '-fill', 'fill-color', colorExpr);
+          map.setPaintProperty(key + '-fill', 'fill-opacity', LAYER_STYLE.polygonFillOpacity);
+          map.setPaintProperty(key + '-outline', 'line-color', LAYER_STYLE.polygonOutlineColor);
+          map.setPaintProperty(key + '-outline', 'line-width', LAYER_STYLE.polygonOutlineWidth);
         } else if (cfg.type === 'line' && map.getLayer(key + '-line')) {
           map.setPaintProperty(key + '-line', 'line-color', colorExpr);
+          map.setPaintProperty(key + '-line', 'line-width', LAYER_STYLE.lineWidth);
         } else if (cfg.type === 'point' && map.getLayer(key + '-circle')) {
           map.setPaintProperty(key + '-circle', 'circle-color', colorExpr);
+          map.setPaintProperty(key + '-circle', 'circle-radius', LAYER_STYLE.pointRadius);
+          map.setPaintProperty(key + '-circle', 'circle-stroke-color', LAYER_STYLE.pointStrokeColor);
+          map.setPaintProperty(key + '-circle', 'circle-stroke-width', LAYER_STYLE.pointStrokeWidth);
         }
       });
       renderLegend();
+    }
+
+    async function rebuildIconLayers() {
+      await registerIconImages();
+      const iconStatuses = Object.keys(ICONS);
+      Object.entries(DATA_FILES).forEach(([key, cfg]) => {
+        if (cfg.type !== 'point') return;
+        if (map.getLayer(key + '-circle')) {
+          map.setFilter(key + '-circle', iconStatuses.length
+            ? ['!', ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]]
+            : true);
+        }
+        if (map.getLayer(key + '-icons')) {
+          map.setFilter(key + '-icons', iconStatuses.length
+            ? ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]
+            : ['==', ['get', 'Статус'], '__none__']);
+        }
+      });
     }
 
     map.on('load', async () => {
@@ -426,7 +640,7 @@
     showError(err.message);
   }
 
-  // ===== Панель редактора цветов =====
+  // ===== Панель редактора стилей =====
   const styleToggle = document.getElementById('style-toggle');
   const stylePanel = document.getElementById('style-panel');
   const styleRows = document.getElementById('style-rows');
@@ -435,9 +649,24 @@
 
   styleToggle.addEventListener('click', () => {
     stylePanel.classList.toggle('open');
-    if (stylePanel.classList.contains('open')) renderStylePanel();
+    if (stylePanel.classList.contains('open')) {
+      renderStylePanel();
+      renderLayerStyleControls();
+      renderIconRows();
+    }
   });
 
+  // --- Вкладки ---
+  document.querySelectorAll('#style-tabs button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#style-tabs button').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.style-tab-content').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelector('[data-tab-content="' + btn.dataset.tab + '"]').classList.add('active');
+    });
+  });
+
+  // --- Цвета по статусу ---
   function applyColorChange() {
     saveStatusColors(STATUS_COLORS);
     if (typeof repaintLayers === 'function') repaintLayers();
@@ -446,7 +675,7 @@
   function renderStylePanel() {
     styleRows.innerHTML = '';
     Object.entries(STATUS_COLORS).forEach(([status, color]) => {
-      if (status === 'default') return; // "default" редактируется отдельно ниже
+      if (status === 'default') return;
       const row = document.createElement('div');
       row.className = 'style-row';
 
@@ -456,12 +685,13 @@
       nameInput.addEventListener('change', () => {
         const newName = nameInput.value.trim();
         if (!newName || newName === status) { nameInput.value = status; return; }
-        const entries = Object.entries(STATUS_COLORS);
         const newColors = {};
-        entries.forEach(([k, v]) => { newColors[k === status ? newName : k] = v; });
+        Object.entries(STATUS_COLORS).forEach(([k, v]) => { newColors[k === status ? newName : k] = v; });
         STATUS_COLORS = newColors;
+        if (ICONS[status]) { ICONS[newName] = ICONS[status]; delete ICONS[status]; saveIcons(ICONS); }
         applyColorChange();
         renderStylePanel();
+        renderIconRows();
       });
 
       const colorInput = document.createElement('input');
@@ -488,7 +718,6 @@
       styleRows.appendChild(row);
     });
 
-    // Строка для цвета "по умолчанию" (для объектов без статуса)
     const defRow = document.createElement('div');
     defRow.className = 'style-row';
     const defLabel = document.createElement('div');
@@ -521,6 +750,116 @@
     applyColorChange();
     renderStylePanel();
   });
+
+  // --- Параметры геометрии: прозрачность, толщины, обводки ---
+  const SLIDER_IDS = ['polygonFillOpacity', 'polygonOutlineWidth', 'lineWidth', 'pointRadius', 'pointStrokeWidth'];
+  const COLOR_IDS = ['polygonOutlineColor', 'pointStrokeColor'];
+
+  function formatSliderValue(id, value) {
+    if (id === 'polygonFillOpacity') return Math.round(value * 100) + '%';
+    return value + (id.toLowerCase().includes('width') || id === 'pointRadius' ? ' px' : '');
+  }
+
+  function renderLayerStyleControls() {
+    SLIDER_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      const valEl = document.getElementById('val-' + id);
+      el.value = LAYER_STYLE[id];
+      if (valEl) valEl.textContent = formatSliderValue(id, LAYER_STYLE[id]);
+      el.oninput = () => {
+        LAYER_STYLE[id] = parseFloat(el.value);
+        if (valEl) valEl.textContent = formatSliderValue(id, LAYER_STYLE[id]);
+        saveLayerStyle(LAYER_STYLE);
+        if (typeof repaintLayers === 'function') repaintLayers();
+      };
+    });
+    COLOR_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      el.value = LAYER_STYLE[id];
+      el.oninput = () => {
+        LAYER_STYLE[id] = el.value;
+        saveLayerStyle(LAYER_STYLE);
+        if (typeof repaintLayers === 'function') repaintLayers();
+      };
+    });
+  }
+
+  // --- Значки для точек ---
+  const iconRowsEl = document.getElementById('icon-rows');
+
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderIconRows() {
+    iconRowsEl.innerHTML = '';
+    const statuses = Object.keys(STATUS_COLORS).filter(s => s !== 'default');
+    statuses.forEach(status => {
+      const row = document.createElement('div');
+      row.className = 'icon-row';
+
+      const label = document.createElement('div');
+      label.className = 'icon-label';
+      label.textContent = status;
+
+      let preview;
+      if (ICONS[status]) {
+        preview = document.createElement('img');
+        preview.className = 'icon-preview';
+        preview.src = ICONS[status];
+      } else {
+        preview = document.createElement('div');
+        preview.className = 'icon-preview';
+      }
+
+      const uploadBtn = document.createElement('label');
+      uploadBtn.className = 'icon-upload-btn';
+      uploadBtn.textContent = ICONS[status] ? 'Заменить' : 'Загрузить';
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = '.svg,.png,.jpg,.jpeg,.webp,image/*';
+      fileInput.style.display = 'none';
+      fileInput.addEventListener('change', async () => {
+        const file = fileInput.files[0];
+        if (!file) return;
+        if (file.size > 500 * 1024) {
+          alert('Файл больше 500 КБ — выбери файл поменьше, иначе он может не сохраниться в браузере.');
+          return;
+        }
+        const dataUrl = await fileToDataUrl(file);
+        ICONS[status] = dataUrl;
+        saveIcons(ICONS);
+        if (typeof rebuildIconLayers === 'function') await rebuildIconLayers();
+        renderIconRows();
+      });
+      uploadBtn.appendChild(fileInput);
+
+      row.appendChild(label);
+      row.appendChild(preview);
+      row.appendChild(uploadBtn);
+
+      if (ICONS[status]) {
+        const clearBtn = document.createElement('button');
+        clearBtn.className = 'icon-clear';
+        clearBtn.textContent = '✕';
+        clearBtn.title = 'Убрать значок (вернуть кружок)';
+        clearBtn.addEventListener('click', async () => {
+          delete ICONS[status];
+          saveIcons(ICONS);
+          if (typeof rebuildIconLayers === 'function') await rebuildIconLayers();
+          renderIconRows();
+        });
+        row.appendChild(clearBtn);
+      }
+
+      iconRowsEl.appendChild(row);
+    });
+  }
 </script>
 
 </body>
