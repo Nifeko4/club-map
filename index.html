@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Карта клуба</title>
+<link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; }
+  #map { position: absolute; top: 0; bottom: 0; width: 100%; }
+  #status {
+    position: absolute; top: 0; left: 0; right: 0;
+    padding: 10px; font-family: sans-serif; font-size: 14px;
+    background: #fff3cd; color: #333; z-index: 10; text-align: center;
+  }
+  .maplibregl-popup-content {
+    font-family: sans-serif;
+    font-size: 13px;
+    padding: 12px 14px;
+  }
+  .popup-title { font-size: 15px; font-weight: bold; margin-bottom: 6px; }
+  .popup-row { margin: 3px 0; }
+  .popup-label { color: #666; }
+  .status-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 10px;
+    color: white;
+    font-size: 12px;
+    font-weight: bold;
+  }
+  #layer-switcher {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 10;
+    background: white;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+    font-family: sans-serif;
+    font-size: 13px;
+    overflow: hidden;
+  }
+  #layer-switcher button {
+    border: none;
+    background: white;
+    padding: 8px 14px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  #layer-switcher button.active {
+    background: #2ecc71;
+    color: white;
+    font-weight: bold;
+  }
+  #legend {
+    position: absolute;
+    bottom: 24px;
+    left: 10px;
+    z-index: 10;
+    background: white;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+    font-family: sans-serif;
+    font-size: 12px;
+    padding: 8px 12px;
+  }
+  #legend .row { display: flex; align-items: center; margin: 3px 0; }
+  #legend .swatch { width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; }
+  #attribution {
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+    z-index: 10;
+    background: rgba(255,255,255,0.7);
+    font-family: sans-serif;
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 3px;
+  }
+  #reload-hint {
+    position: absolute;
+    top: 10px;
+    right: 60px;
+    z-index: 10;
+    background: white;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+    font-family: sans-serif;
+    font-size: 12px;
+    padding: 6px 10px;
+    cursor: pointer;
+  }
+  #style-toggle {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 10;
+    background: white;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+    font-family: sans-serif;
+    font-size: 16px;
+    padding: 7px 10px;
+    cursor: pointer;
+    user-select: none;
+  }
+  #style-panel {
+    position: absolute;
+    top: 50px;
+    right: 10px;
+    z-index: 10;
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.35);
+    font-family: sans-serif;
+    font-size: 13px;
+    padding: 12px;
+    width: 220px;
+    display: none;
+  }
+  #style-panel.open { display: block; }
+  #style-panel h4 { margin: 0 0 8px; font-size: 13px; }
+  .style-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 6px 0;
+    gap: 8px;
+  }
+  .style-row input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    padding: 3px 5px;
+    font-size: 12px;
+  }
+  .style-row input[type="color"] {
+    width: 28px;
+    height: 24px;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    background: none;
+  }
+  .style-row button.remove {
+    border: none;
+    background: none;
+    color: #c0392b;
+    cursor: pointer;
+    font-size: 14px;
+    padding: 0 2px;
+  }
+  #style-panel .actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  #style-panel .actions button {
+    flex: 1;
+    border: 1px solid #ccc;
+    background: #f7f7f7;
+    border-radius: 4px;
+    padding: 5px 0;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  #style-panel .actions button:hover { background: #ececec; }
+  #style-panel .hint {
+    color: #888;
+    font-size: 11px;
+    margin-top: 8px;
+    line-height: 1.4;
+  }
+</style>
+</head>
+<body>
+
+<div id="status">Загрузка карты…</div>
+<div id="map"></div>
+<div id="layer-switcher">
+  <button id="btn-scheme" class="active">Схема</button><button id="btn-satellite">Спутник</button>
+</div>
+<div id="reload-hint" onclick="location.reload()">⟳ Обновить данные</div>
+<div id="style-toggle">🎨</div>
+<div id="style-panel">
+  <h4>Цвета по статусу</h4>
+  <div id="style-rows"></div>
+  <div class="actions">
+    <button id="style-add">+ Добавить</button>
+    <button id="style-reset">Сбросить</button>
+  </div>
+  <div class="hint">Изменения сохраняются в этом браузере и применяются сразу на карте.</div>
+</div>
+<div id="legend"></div>
+<div id="attribution">Спутник: Esri, Maxar, Earthstar Geographics</div>
+
+<script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+<script>
+  const statusEl = document.getElementById('status');
+  function showError(msg) {
+    statusEl.style.background = '#f8d7da';
+    statusEl.textContent = 'Ошибка: ' + msg;
+  }
+
+  // ===== ФАЙЛЫ С ДАННЫМИ =====
+  // Каждый файл — отдельный слой. Редактируется в QGIS, экспортируется в GeoJSON,
+  // кладётся сюда же рядом с index.html под тем же именем.
+  const DATA_FILES = {
+    territories: { url: 'territories.geojson', type: 'polygon' },
+    objects:     { url: 'objects.geojson',     type: 'point' },
+    roads:       { url: 'roads.geojson',        type: 'line' }
+  };
+
+  // Цвета по статусу — общие для всех слоёв.
+  // Значения по умолчанию (используются при первом открытии или после "Сбросить").
+  const DEFAULT_STATUS_COLORS = {
+    'Построено': '#2ecc71',
+    'Строится': '#f1c40f',
+    'Запланировано': '#3498db',
+    'default': '#95a5a6'
+  };
+
+  const COLORS_STORAGE_KEY = 'karta-kluba-status-colors';
+
+  function loadStatusColors() {
+    try {
+      const saved = localStorage.getItem(COLORS_STORAGE_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return { ...DEFAULT_STATUS_COLORS };
+  }
+
+  function saveStatusColors(colors) {
+    localStorage.setItem(COLORS_STORAGE_KEY, JSON.stringify(colors));
+  }
+
+  let STATUS_COLORS = loadStatusColors();
+
+  const SCHEME_STYLE = {
+    version: 8,
+    sources: {
+      'osm': {
+        type: 'raster',
+        tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+        tileSize: 256,
+        attribution: '© OpenStreetMap contributors'
+      }
+    },
+    layers: [{ id: 'osm-layer', type: 'raster', source: 'osm' }]
+  };
+  const SATELLITE_STYLE = {
+    version: 8,
+    sources: {
+      'esri-satellite': {
+        type: 'raster',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        tileSize: 256,
+        attribution: 'Esri, Maxar, Earthstar Geographics'
+      }
+    },
+    layers: [{ id: 'esri-satellite-layer', type: 'raster', source: 'esri-satellite' }]
+  };
+
+  function buildColorExpression() {
+    const expr = ['match', ['get', 'Статус']];
+    Object.keys(STATUS_COLORS).forEach(key => {
+      if (key !== 'default') expr.push(key, STATUS_COLORS[key]);
+    });
+    expr.push(STATUS_COLORS['default']);
+    return expr;
+  }
+
+  function renderLegend() {
+    document.getElementById('legend').innerHTML = Object.entries(STATUS_COLORS)
+      .filter(([k]) => k !== 'default')
+      .map(([label, color]) => '<div class="row"><div class="swatch" style="background:' + color + '"></div>' + label + '</div>')
+      .join('');
+  }
+
+  function popupHtml(props) {
+    const color = STATUS_COLORS[props['Статус']] || STATUS_COLORS['default'];
+    const area = props['Площадь'] ? Math.round(props['Площадь']).toLocaleString('ru-RU') + ' м²' : null;
+    let rows = '';
+    rows += '<div class="popup-row"><span class="status-badge" style="background:' + color + '">' + (props['Статус'] || '—') + '</span></div>';
+    if (area) rows += '<div class="popup-row"><span class="popup-label">Площадь:</span> ' + area + '</div>';
+    if (props['Ответственный']) rows += '<div class="popup-row"><span class="popup-label">Ответственный:</span> ' + props['Ответственный'] + '</div>';
+    if (props['Описание']) rows += '<div class="popup-row">' + props['Описание'] + '</div>';
+    return '<div class="popup-title">' + (props['Название'] || 'Без названия') + '</div>' + rows;
+  }
+
+  async function loadGeoJSON(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error('Не удалось загрузить ' + url + ' (' + res.status + ')');
+    return res.json();
+  }
+
+  try {
+    if (typeof maplibregl === 'undefined') {
+      throw new Error('Библиотека MapLibre не загрузилась (заблокирован CDN?)');
+    }
+
+    const CLUB_CENTER = [36.16113120005501, 55.46918926036837];
+    const CLUB_ZOOM = 15;
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: SCHEME_STYLE,
+      center: CLUB_CENTER,
+      zoom: CLUB_ZOOM
+    });
+
+    let loadedData = {};
+
+    async function addAllLayers() {
+      for (const [key, cfg] of Object.entries(DATA_FILES)) {
+        if (map.getSource(key)) continue;
+
+        let data = loadedData[key];
+        if (!data) {
+          try {
+            data = await loadGeoJSON(cfg.url);
+            loadedData[key] = data;
+          } catch (e) {
+            console.warn(e.message);
+            continue; // файла может не быть — просто пропускаем слой
+          }
+        }
+
+        map.addSource(key, { type: 'geojson', data });
+
+        if (cfg.type === 'polygon') {
+          map.addLayer({
+            id: key + '-fill', type: 'fill', source: key,
+            paint: { 'fill-color': buildColorExpression(), 'fill-opacity': 0.45 }
+          });
+          map.addLayer({
+            id: key + '-outline', type: 'line', source: key,
+            paint: { 'line-color': '#333', 'line-width': 1.5 }
+          });
+        } else if (cfg.type === 'line') {
+          map.addLayer({
+            id: key + '-line', type: 'line', source: key,
+            paint: { 'line-color': buildColorExpression(), 'line-width': 3 }
+          });
+        } else if (cfg.type === 'point') {
+          map.addLayer({
+            id: key + '-circle', type: 'circle', source: key,
+            paint: {
+              'circle-color': buildColorExpression(),
+              'circle-radius': 7,
+              'circle-stroke-color': '#333',
+              'circle-stroke-width': 1.5
+            }
+          });
+        }
+
+        const clickLayerId = cfg.type === 'polygon' ? key + '-fill'
+                            : cfg.type === 'line' ? key + '-line'
+                            : key + '-circle';
+
+        map.on('click', clickLayerId, (e) => {
+          new maplibregl.Popup()
+            .setLngLat(e.lngLat)
+            .setHTML(popupHtml(e.features[0].properties))
+            .addTo(map);
+        });
+        map.on('mouseenter', clickLayerId, () => { map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseleave', clickLayerId, () => { map.getCanvas().style.cursor = ''; });
+      }
+    }
+
+    function repaintLayers() {
+      const colorExpr = buildColorExpression();
+      Object.entries(DATA_FILES).forEach(([key, cfg]) => {
+        if (cfg.type === 'polygon' && map.getLayer(key + '-fill')) {
+          map.setPaintProperty(key + '-fill', 'fill-color', colorExpr);
+        } else if (cfg.type === 'line' && map.getLayer(key + '-line')) {
+          map.setPaintProperty(key + '-line', 'line-color', colorExpr);
+        } else if (cfg.type === 'point' && map.getLayer(key + '-circle')) {
+          map.setPaintProperty(key + '-circle', 'circle-color', colorExpr);
+        }
+      });
+      renderLegend();
+    }
+
+    map.on('load', async () => {
+      await addAllLayers();
+      statusEl.style.display = 'none';
+      renderLegend();
+
+      const bounds = new maplibregl.LngLatBounds();
+      let hasCoords = false;
+      Object.values(loadedData).forEach(fc => {
+        (fc.features || []).forEach(f => {
+          if (!f.geometry) return;
+          const g = f.geometry;
+          const coordsList = g.type === 'Point' ? [g.coordinates]
+            : g.type === 'LineString' ? g.coordinates
+            : g.type === 'Polygon' ? g.coordinates.flat()
+            : [];
+          coordsList.forEach(c => { bounds.extend(c); hasCoords = true; });
+        });
+      });
+      if (hasCoords) map.fitBounds(bounds, { padding: 40 });
+    });
+
+    map.on('error', (e) => showError(e.error ? e.error.message : 'не удалось загрузить тайлы'));
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+    const btnScheme = document.getElementById('btn-scheme');
+    const btnSatellite = document.getElementById('btn-satellite');
+
+    function switchStyle(style, activeBtn, inactiveBtn) {
+      map.setStyle(style);
+      activeBtn.classList.add('active');
+      inactiveBtn.classList.remove('active');
+      map.once('styledata', addAllLayers);
+    }
+
+    btnScheme.addEventListener('click', () => switchStyle(SCHEME_STYLE, btnScheme, btnSatellite));
+    btnSatellite.addEventListener('click', () => switchStyle(SATELLITE_STYLE, btnSatellite, btnScheme));
+
+  } catch (err) {
+    showError(err.message);
+  }
+
+  // ===== Панель редактора цветов =====
+  const styleToggle = document.getElementById('style-toggle');
+  const stylePanel = document.getElementById('style-panel');
+  const styleRows = document.getElementById('style-rows');
+  const styleAddBtn = document.getElementById('style-add');
+  const styleResetBtn = document.getElementById('style-reset');
+
+  styleToggle.addEventListener('click', () => {
+    stylePanel.classList.toggle('open');
+    if (stylePanel.classList.contains('open')) renderStylePanel();
+  });
+
+  function applyColorChange() {
+    saveStatusColors(STATUS_COLORS);
+    if (typeof repaintLayers === 'function') repaintLayers();
+  }
+
+  function renderStylePanel() {
+    styleRows.innerHTML = '';
+    Object.entries(STATUS_COLORS).forEach(([status, color]) => {
+      if (status === 'default') return; // "default" редактируется отдельно ниже
+      const row = document.createElement('div');
+      row.className = 'style-row';
+
+      const nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.value = status;
+      nameInput.addEventListener('change', () => {
+        const newName = nameInput.value.trim();
+        if (!newName || newName === status) { nameInput.value = status; return; }
+        const entries = Object.entries(STATUS_COLORS);
+        const newColors = {};
+        entries.forEach(([k, v]) => { newColors[k === status ? newName : k] = v; });
+        STATUS_COLORS = newColors;
+        applyColorChange();
+        renderStylePanel();
+      });
+
+      const colorInput = document.createElement('input');
+      colorInput.type = 'color';
+      colorInput.value = color;
+      colorInput.addEventListener('input', () => {
+        STATUS_COLORS[status] = colorInput.value;
+        applyColorChange();
+      });
+
+      const removeBtn = document.createElement('button');
+      removeBtn.className = 'remove';
+      removeBtn.textContent = '✕';
+      removeBtn.title = 'Удалить статус';
+      removeBtn.addEventListener('click', () => {
+        delete STATUS_COLORS[status];
+        applyColorChange();
+        renderStylePanel();
+      });
+
+      row.appendChild(nameInput);
+      row.appendChild(colorInput);
+      row.appendChild(removeBtn);
+      styleRows.appendChild(row);
+    });
+
+    // Строка для цвета "по умолчанию" (для объектов без статуса)
+    const defRow = document.createElement('div');
+    defRow.className = 'style-row';
+    const defLabel = document.createElement('div');
+    defLabel.textContent = 'Без статуса';
+    defLabel.style.flex = '1';
+    defLabel.style.color = '#666';
+    const defColor = document.createElement('input');
+    defColor.type = 'color';
+    defColor.value = STATUS_COLORS['default'];
+    defColor.addEventListener('input', () => {
+      STATUS_COLORS['default'] = defColor.value;
+      applyColorChange();
+    });
+    defRow.appendChild(defLabel);
+    defRow.appendChild(defColor);
+    styleRows.appendChild(defRow);
+  }
+
+  styleAddBtn.addEventListener('click', () => {
+    let n = 1;
+    let name = 'Новый статус';
+    while (STATUS_COLORS[name] !== undefined) { n++; name = 'Новый статус ' + n; }
+    STATUS_COLORS[name] = '#e67e22';
+    applyColorChange();
+    renderStylePanel();
+  });
+
+  styleResetBtn.addEventListener('click', () => {
+    STATUS_COLORS = { ...DEFAULT_STATUS_COLORS };
+    applyColorChange();
+    renderStylePanel();
+  });
+</script>
+
+</body>
+</html>
