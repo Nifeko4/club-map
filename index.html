@@ -375,7 +375,6 @@
       <button id="style-reset">Сбросить</button>
     </div>
   </div>
-
   <div class="style-tab-content" data-tab-content="polygons">
     <div class="slider-row">
       <label><span>Прозрачность заливки</span><span id="val-polygonFillOpacity"></span></label>
@@ -416,7 +415,14 @@
     <div class="hint">Загрузи свой значок (SVG или PNG, лучше квадратный) для каждого статуса точек — заменит собой цветной кружок. Без значка статус останется кружком выбранного цвета.</div>
   </div>
 
-  <div class="hint" style="margin-top:12px;">Все изменения сохраняются в этом браузере и применяются сразу на карте.</div>
+  <div class="actions" style="margin-top:14px;">
+    <button id="style-export">📋 Скопировать для базы</button>
+  </div>
+  <div class="hint" style="margin-top:8px;">
+    Правки видны только тебе. Чтобы их увидели все — нажми кнопку выше и вставь полученный JSON
+    в Supabase: Table Editor → map_style → строка id = 1 → поле data.
+    Значки пока остаются локальными.
+  </div>
 </div>
 <div id="legend"></div>
 <div id="attribution">Спутник: Esri, Maxar, Earthstar Geographics</div>
@@ -443,8 +449,18 @@
     roads:       { layer: 'roads',        type: 'line' }
   };
 
+  // ===== Режим администратора (объявляем рано — нужно при загрузке стилей) =====
+  // Пароль лежит открытым текстом в коде страницы. Это не защита данных,
+  // а простой барьер, чтобы случайный посетитель не менял оформление у себя
+  // и не путался. Поменяй значение на своё.
+  const ADMIN_PASSWORD = 'club2026';
+  const ADMIN_KEY = 'karta-kluba-admin';
+  function isAdmin() {
+    return localStorage.getItem(ADMIN_KEY) === 'yes';
+  }
+
   // Цвета по статусу — общие для всех слоёв.
-  // Значения по умолчанию (используются при первом открытии или после "Сбросить").
+  // Значения по умолчанию (используются, если база недоступна).
   const DEFAULT_STATUS_COLORS = {
     'Построено': '#2ecc71',
     'Строится': '#f1c40f',
@@ -454,12 +470,43 @@
 
   const COLORS_STORAGE_KEY = 'karta-kluba-status-colors';
 
-  function loadStatusColors() {
+  // Общие стили, прочитанные из базы. Заполняются перед отрисовкой слоёв.
+  let SHARED_COLORS = null;
+  let SHARED_LAYER_STYLE = null;
+
+  async function loadSharedStyle() {
+    try {
+      const res = await fetch(SUPABASE_URL + '/rest/v1/map_style?select=data&id=eq.1', {
+        headers: { 'apikey': SUPABASE_KEY }
+      });
+      if (!res.ok) throw new Error('статус ' + res.status);
+      const rows = await res.json();
+      if (rows.length && rows[0].data) {
+        SHARED_COLORS = rows[0].data.colors || null;
+        SHARED_LAYER_STYLE = rows[0].data.layerStyle || null;
+      }
+    } catch (e) {
+      console.warn('Не удалось загрузить общие стили из базы:', e.message, '— используются значения по умолчанию');
+    }
+
+    // Общие стили — основа. Локальные правки применяются поверх только у админа:
+    // обычный посетитель всегда видит то, что задано в базе.
+    STATUS_COLORS = { ...DEFAULT_STATUS_COLORS, ...(SHARED_COLORS || {}) };
+    LAYER_STYLE = { ...DEFAULT_LAYER_STYLE, ...(SHARED_LAYER_STYLE || {}) };
+
+    if (isAdmin()) {
+      STATUS_COLORS = { ...STATUS_COLORS, ...loadStatusColors(true) };
+      LAYER_STYLE = { ...LAYER_STYLE, ...loadLayerStyle(true) };
+    }
+    normalizeVisibility();
+  }
+
+  function loadStatusColors(onlyLocal) {
     try {
       const saved = localStorage.getItem(COLORS_STORAGE_KEY);
       if (saved) return JSON.parse(saved);
     } catch (e) {}
-    return { ...DEFAULT_STATUS_COLORS };
+    return onlyLocal ? {} : { ...DEFAULT_STATUS_COLORS };
   }
 
   function saveStatusColors(colors) {
@@ -480,12 +527,12 @@
   };
   const LAYER_STYLE_KEY = 'karta-kluba-layer-style';
 
-  function loadLayerStyle() {
+  function loadLayerStyle(onlyLocal) {
     try {
       const saved = localStorage.getItem(LAYER_STYLE_KEY);
-      if (saved) return { ...DEFAULT_LAYER_STYLE, ...JSON.parse(saved) };
+      if (saved) return onlyLocal ? JSON.parse(saved) : { ...DEFAULT_LAYER_STYLE, ...JSON.parse(saved) };
     } catch (e) {}
-    return { ...DEFAULT_LAYER_STYLE };
+    return onlyLocal ? {} : { ...DEFAULT_LAYER_STYLE };
   }
   function saveLayerStyle(style) {
     localStorage.setItem(LAYER_STYLE_KEY, JSON.stringify(style));
@@ -839,6 +886,7 @@
     window.__applyFilters = applyFilters;
 
     map.on('load', async () => {
+      await loadSharedStyle();
       await addAllLayers();
       statusEl.style.display = 'none';
       renderLegend();
@@ -989,9 +1037,24 @@
   });
 
   styleResetBtn.addEventListener('click', () => {
-    STATUS_COLORS = { ...DEFAULT_STATUS_COLORS };
-    applyColorChange();
+    // Возврат к общим стилям, которые лежат в базе (а не к «заводским»)
+    localStorage.removeItem(COLORS_STORAGE_KEY);
+    localStorage.removeItem(LAYER_STYLE_KEY);
+    STATUS_COLORS = { ...DEFAULT_STATUS_COLORS, ...(SHARED_COLORS || {}) };
+    LAYER_STYLE = { ...DEFAULT_LAYER_STYLE, ...(SHARED_LAYER_STYLE || {}) };
+    if (typeof repaintLayers === 'function') repaintLayers();
+    if (typeof window.__applyFilters === 'function') window.__applyFilters();
     renderStylePanel();
+    renderLayerStyleControls();
+  });
+
+  // Выгрузка текущих настроек в формате для вставки в Supabase
+  document.getElementById('style-export').addEventListener('click', () => {
+    const payload = JSON.stringify({ colors: STATUS_COLORS, layerStyle: LAYER_STYLE }, null, 2);
+    navigator.clipboard.writeText(payload).then(
+      () => alert('JSON скопирован в буфер обмена.\n\nОткрой в Supabase: Table Editor → map_style → строка id = 1 → поле data → вставь и сохрани.\nПосле этого новые стили увидят все.'),
+      () => window.prompt('Скопируй этот текст и вставь в Supabase (Table Editor → map_style → data):', payload)
+    );
   });
 
   // --- Параметры геометрии: прозрачность, толщины, обводки ---
@@ -1216,18 +1279,8 @@
   document.getElementById('layers-all').addEventListener('click', () => setAllVisibility(true));
   document.getElementById('layers-none').addEventListener('click', () => setAllVisibility(false));
 
-  // ===== Режим администратора =====
-  // Пароль лежит прямо в коде страницы — это не настоящая защита данных,
-  // а простой барьер, чтобы случайный посетитель не менял оформление карты для всех.
-  // Поменяй значение ниже на своё.
-  const ADMIN_PASSWORD = 'club2026';
-  const ADMIN_KEY = 'karta-kluba-admin';
-
+  // ===== Режим администратора: кнопка входа/выхода =====
   const adminToggle = document.getElementById('admin-toggle');
-
-  function isAdmin() {
-    return localStorage.getItem(ADMIN_KEY) === 'yes';
-  }
 
   function applyAdminState() {
     if (isAdmin()) {
