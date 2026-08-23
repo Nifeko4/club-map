@@ -105,6 +105,114 @@
     cursor: pointer;
     user-select: none;
   }
+  #style-toggle.hidden { display: none; }
+
+  #admin-toggle {
+    position: absolute;
+    top: 10px;
+    right: 190px;
+    z-index: 10;
+    background: white;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+    font-family: sans-serif;
+    font-size: 12px;
+    padding: 6px 10px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* ===== Панель слоёв ===== */
+  #layers-toggle {
+    position: absolute;
+    top: 52px;
+    left: 10px;
+    z-index: 10;
+    background: white;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+    font-family: sans-serif;
+    font-size: 13px;
+    padding: 7px 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  #layers-panel {
+    position: absolute;
+    top: 92px;
+    left: 10px;
+    z-index: 10;
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.35);
+    font-family: sans-serif;
+    font-size: 13px;
+    padding: 10px 12px;
+    width: 230px;
+    max-height: 70vh;
+    overflow-y: auto;
+    display: none;
+  }
+  #layers-panel.open { display: block; }
+  .layer-group { border-bottom: 1px solid #f0f0f0; padding: 4px 0; }
+  .layer-group:last-of-type { border-bottom: none; }
+  .layer-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .layer-head .expander {
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-size: 10px;
+    color: #888;
+    width: 16px;
+    padding: 0;
+    transition: transform 0.15s;
+  }
+  .layer-head .expander.open { transform: rotate(90deg); }
+  .layer-head label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    flex: 1;
+  }
+  .layer-head .swatch {
+    width: 11px; height: 11px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .layer-children {
+    display: none;
+    padding: 2px 0 4px 30px;
+  }
+  .layer-children.open { display: block; }
+  .layer-children label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 3px 0;
+    color: #555;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  #layers-panel .actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  #layers-panel .actions button {
+    flex: 1;
+    border: 1px solid #ccc;
+    background: #f7f7f7;
+    border-radius: 4px;
+    padding: 5px 0;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  #layers-panel .actions button:hover { background: #ececec; }
   #style-panel {
     position: absolute;
     top: 50px;
@@ -240,7 +348,17 @@
   <button id="btn-scheme" class="active">Схема</button><button id="btn-satellite">Спутник</button>
 </div>
 <div id="reload-hint" onclick="location.reload()">⟳ Обновить данные</div>
-<div id="style-toggle">🎨</div>
+<div id="admin-toggle">🔒 Вход</div>
+<div id="style-toggle" class="hidden">🎨</div>
+
+<div id="layers-toggle">🗂 Слои</div>
+<div id="layers-panel">
+  <div id="layers-groups"></div>
+  <div class="actions">
+    <button id="layers-all">Показать всё</button>
+    <button id="layers-none">Скрыть всё</button>
+  </div>
+</div>
 <div id="style-panel">
   <div id="style-tabs">
     <button data-tab="colors" class="active">Цвета</button>
@@ -393,6 +511,79 @@
   }
   let ICONS = loadIcons();
 
+  // ===== Видимость: матрица «статус × тип геометрии» =====
+  // Позволяет выключить, например, только запланированные точки,
+  // не трогая запланированные полигоны.
+  const GEOM_TYPES = ['polygon', 'line', 'point'];
+  const GEOM_TYPE_LABELS = { polygon: 'Площадные', line: 'Линейные', point: 'Точечные' };
+  const NO_STATUS_KEY = '__none__';
+  const VISIBILITY_KEY = 'karta-kluba-visibility';
+
+  function loadVisibility() {
+    try {
+      const saved = localStorage.getItem(VISIBILITY_KEY);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return {};
+  }
+  function saveVisibility() {
+    localStorage.setItem(VISIBILITY_KEY, JSON.stringify(VISIBILITY));
+  }
+  let VISIBILITY = loadVisibility();
+
+  // Добиваем недостающие статусы значением "показывать" — например,
+  // когда админ только что добавил новый статус в редакторе стилей.
+  function normalizeVisibility() {
+    const keys = Object.keys(STATUS_COLORS).filter(s => s !== 'default').concat([NO_STATUS_KEY]);
+    keys.forEach(status => {
+      if (!VISIBILITY[status]) VISIBILITY[status] = {};
+      GEOM_TYPES.forEach(t => {
+        if (typeof VISIBILITY[status][t] !== 'boolean') VISIBILITY[status][t] = true;
+      });
+    });
+    // Убираем статусы, которых больше нет
+    Object.keys(VISIBILITY).forEach(status => {
+      if (!keys.includes(status)) delete VISIBILITY[status];
+    });
+  }
+  normalizeVisibility();
+
+  // Фильтр по статусам для конкретного типа геометрии
+  function buildStatusFilter(geomType) {
+    const known = Object.keys(STATUS_COLORS).filter(s => s !== 'default');
+    const active = known.filter(s => VISIBILITY[s] && VISIBILITY[s][geomType]);
+    const showNoStatus = VISIBILITY[NO_STATUS_KEY] && VISIBILITY[NO_STATUS_KEY][geomType];
+
+    const clauses = [];
+    if (active.length) {
+      clauses.push(['in', ['to-string', ['get', 'Статус']], ['literal', active]]);
+    }
+    if (showNoStatus) {
+      // "Без статуса" — всё, что не попадает ни в один известный статус
+      clauses.push(['!', ['in', ['to-string', ['get', 'Статус']], ['literal', known]]]);
+    }
+    if (!clauses.length) return ['==', ['literal', 1], ['literal', 0]]; // не показывать ничего
+    return clauses.length === 1 ? clauses[0] : ['any', ...clauses];
+  }
+
+  // Итоговый фильтр слоя: видимость по статусу + (для точек) разделение кружки/значки
+  function buildLayerFilter(cfg, sublayer) {
+    const parts = [buildStatusFilter(cfg.type)];
+    if (cfg.type === 'point') {
+      const iconStatuses = Object.keys(ICONS);
+      if (sublayer === 'circle') {
+        if (iconStatuses.length) {
+          parts.push(['!', ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]]);
+        }
+      } else if (sublayer === 'icons') {
+        parts.push(iconStatuses.length
+          ? ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]
+          : ['==', ['literal', 1], ['literal', 0]]);
+      }
+    }
+    return parts.length === 1 ? parts[0] : ['all', ...parts];
+  }
+
   const SCHEME_STYLE = {
     version: 8,
     sources: {
@@ -515,25 +706,25 @@
         if (cfg.type === 'polygon') {
           map.addLayer({
             id: key + '-fill', type: 'fill', source: key,
+            filter: buildLayerFilter(cfg),
             paint: { 'fill-color': buildColorExpression(), 'fill-opacity': LAYER_STYLE.polygonFillOpacity }
           });
           map.addLayer({
             id: key + '-outline', type: 'line', source: key,
+            filter: buildLayerFilter(cfg),
             paint: { 'line-color': LAYER_STYLE.polygonOutlineColor, 'line-width': LAYER_STYLE.polygonOutlineWidth }
           });
         } else if (cfg.type === 'line') {
           map.addLayer({
             id: key + '-line', type: 'line', source: key,
+            filter: buildLayerFilter(cfg),
             paint: { 'line-color': buildColorExpression(), 'line-width': LAYER_STYLE.lineWidth }
           });
         } else if (cfg.type === 'point') {
-          const iconStatuses = Object.keys(ICONS);
           // Кружки — для статусов без загруженного значка
           map.addLayer({
             id: key + '-circle', type: 'circle', source: key,
-            filter: iconStatuses.length
-              ? ['!', ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]]
-              : true,
+            filter: buildLayerFilter(cfg, 'circle'),
             paint: {
               'circle-color': buildColorExpression(),
               'circle-radius': LAYER_STYLE.pointRadius,
@@ -544,9 +735,7 @@
           // Значки — для статусов, у которых загружен свой значок
           map.addLayer({
             id: key + '-icons', type: 'symbol', source: key,
-            filter: iconStatuses.length
-              ? ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]
-              : ['==', ['get', 'Статус'], '__none__'],
+            filter: buildLayerFilter(cfg, 'icons'),
             layout: {
               'icon-image': ['concat', 'icon-', ['to-string', ['get', 'Статус']]],
               'icon-size': 1,
@@ -555,22 +744,54 @@
           });
         }
 
-        const clickLayerIds = cfg.type === 'polygon' ? [key + '-fill']
-                            : cfg.type === 'line' ? [key + '-line']
-                            : [key + '-circle', key + '-icons'];
-
-        clickLayerIds.forEach(id => {
-          map.on('click', id, (e) => {
-            new maplibregl.Popup()
-              .setLngLat(e.lngLat)
-              .setHTML(popupHtml(e.features[0].properties))
-              .addTo(map);
-          });
-          map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
-          map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
-        });
       }
     }
+
+    // Порядок приоритета при клике: сначала точки, потом линии, потом полигоны.
+    // Благодаря этому мелкий точечный объект поверх большого полигона не "перебивается" им.
+    function clickableLayersInPriorityOrder() {
+      const points = [], lines = [], polygons = [];
+      Object.entries(DATA_FILES).forEach(([key, cfg]) => {
+        if (cfg.type === 'point') {
+          if (map.getLayer(key + '-icons')) points.push(key + '-icons');
+          if (map.getLayer(key + '-circle')) points.push(key + '-circle');
+        } else if (cfg.type === 'line') {
+          if (map.getLayer(key + '-line')) lines.push(key + '-line');
+        } else if (cfg.type === 'polygon') {
+          if (map.getLayer(key + '-fill')) polygons.push(key + '-fill');
+        }
+      });
+      return [...points, ...lines, ...polygons];
+    }
+
+    let currentPopup = null;
+
+    map.on('click', (e) => {
+      const layerIds = clickableLayersInPriorityOrder();
+      if (!layerIds.length) return;
+
+      // Ищем объекты в точке клика по каждому слою в порядке приоритета
+      // и берём ТОЛЬКО первый найденный — один клик = один объект.
+      let hit = null;
+      for (const id of layerIds) {
+        const found = map.queryRenderedFeatures(e.point, { layers: [id] });
+        if (found.length) { hit = found[0]; break; }
+      }
+
+      if (currentPopup) { currentPopup.remove(); currentPopup = null; }
+      if (!hit) return;
+
+      currentPopup = new maplibregl.Popup()
+        .setLngLat(e.lngLat)
+        .setHTML(popupHtml(hit.properties))
+        .addTo(map);
+    });
+
+    map.on('mousemove', (e) => {
+      const layerIds = clickableLayersInPriorityOrder();
+      const over = layerIds.length && map.queryRenderedFeatures(e.point, { layers: layerIds }).length;
+      map.getCanvas().style.cursor = over ? 'pointer' : '';
+    });
 
     function repaintLayers() {
       const colorExpr = buildColorExpression();
@@ -593,23 +814,29 @@
       renderLegend();
     }
 
-    async function rebuildIconLayers() {
-      await registerIconImages();
-      const iconStatuses = Object.keys(ICONS);
+    // Пересчитывает фильтры всех слоёв — вызывается при смене видимости,
+    // при изменении набора статусов и при загрузке/удалении значков.
+    function applyFilters() {
       Object.entries(DATA_FILES).forEach(([key, cfg]) => {
-        if (cfg.type !== 'point') return;
-        if (map.getLayer(key + '-circle')) {
-          map.setFilter(key + '-circle', iconStatuses.length
-            ? ['!', ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]]
-            : true);
-        }
-        if (map.getLayer(key + '-icons')) {
-          map.setFilter(key + '-icons', iconStatuses.length
-            ? ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]
-            : ['==', ['get', 'Статус'], '__none__']);
+        if (cfg.type === 'polygon') {
+          if (map.getLayer(key + '-fill')) map.setFilter(key + '-fill', buildLayerFilter(cfg));
+          if (map.getLayer(key + '-outline')) map.setFilter(key + '-outline', buildLayerFilter(cfg));
+        } else if (cfg.type === 'line') {
+          if (map.getLayer(key + '-line')) map.setFilter(key + '-line', buildLayerFilter(cfg));
+        } else if (cfg.type === 'point') {
+          if (map.getLayer(key + '-circle')) map.setFilter(key + '-circle', buildLayerFilter(cfg, 'circle'));
+          if (map.getLayer(key + '-icons')) map.setFilter(key + '-icons', buildLayerFilter(cfg, 'icons'));
         }
       });
     }
+
+    async function rebuildIconLayers() {
+      await registerIconImages();
+      applyFilters();
+    }
+
+    // Пробрасываем наружу, чтобы панель слоёв (она объявлена ниже) могла вызывать
+    window.__applyFilters = applyFilters;
 
     map.on('load', async () => {
       await addAllLayers();
@@ -681,7 +908,11 @@
   // --- Цвета по статусу ---
   function applyColorChange() {
     saveStatusColors(STATUS_COLORS);
+    normalizeVisibility();
+    saveVisibility();
     if (typeof repaintLayers === 'function') repaintLayers();
+    if (typeof window.__applyFilters === 'function') window.__applyFilters();
+    if (layersPanel.classList.contains('open')) renderLayersPanel();
   }
 
   function renderStylePanel() {
@@ -872,6 +1103,160 @@
       iconRowsEl.appendChild(row);
     });
   }
+
+  // ===== Панель слоёв (доступна всем) =====
+  const layersToggle = document.getElementById('layers-toggle');
+  const layersPanel = document.getElementById('layers-panel');
+  const layersGroups = document.getElementById('layers-groups');
+
+  layersToggle.addEventListener('click', () => {
+    layersPanel.classList.toggle('open');
+    if (layersPanel.classList.contains('open')) renderLayersPanel();
+  });
+
+  function refreshVisibility() {
+    saveVisibility();
+    if (typeof window.__applyFilters === 'function') window.__applyFilters();
+  }
+
+  function statusLabel(status) {
+    return status === NO_STATUS_KEY ? 'Без статуса' : status;
+  }
+
+  function renderLayersPanel() {
+    normalizeVisibility();
+    layersGroups.innerHTML = '';
+
+    const statuses = Object.keys(STATUS_COLORS)
+      .filter(s => s !== 'default')
+      .concat([NO_STATUS_KEY]);
+
+    statuses.forEach(status => {
+      const group = document.createElement('div');
+      group.className = 'layer-group';
+
+      const head = document.createElement('div');
+      head.className = 'layer-head';
+
+      const expander = document.createElement('button');
+      expander.className = 'expander';
+      expander.textContent = '▶';
+      expander.title = 'Показать типы объектов';
+
+      const headLabel = document.createElement('label');
+
+      const mainCb = document.createElement('input');
+      mainCb.type = 'checkbox';
+      const states = GEOM_TYPES.map(t => VISIBILITY[status][t]);
+      mainCb.checked = states.some(Boolean);
+      mainCb.indeterminate = states.some(Boolean) && !states.every(Boolean);
+
+      const swatch = document.createElement('div');
+      swatch.className = 'swatch';
+      swatch.style.background = status === NO_STATUS_KEY
+        ? STATUS_COLORS['default']
+        : STATUS_COLORS[status];
+
+      const text = document.createElement('span');
+      text.textContent = statusLabel(status);
+
+      headLabel.appendChild(mainCb);
+      headLabel.appendChild(swatch);
+      headLabel.appendChild(text);
+      head.appendChild(expander);
+      head.appendChild(headLabel);
+
+      const children = document.createElement('div');
+      children.className = 'layer-children';
+
+      GEOM_TYPES.forEach(type => {
+        const lbl = document.createElement('label');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = VISIBILITY[status][type];
+        cb.addEventListener('change', () => {
+          VISIBILITY[status][type] = cb.checked;
+          refreshVisibility();
+          const st = GEOM_TYPES.map(t => VISIBILITY[status][t]);
+          mainCb.checked = st.some(Boolean);
+          mainCb.indeterminate = st.some(Boolean) && !st.every(Boolean);
+        });
+        lbl.appendChild(cb);
+        lbl.appendChild(document.createTextNode(GEOM_TYPE_LABELS[type]));
+        children.appendChild(lbl);
+      });
+
+      // Клик по главному чекбоксу — включить/выключить все типы разом
+      mainCb.addEventListener('change', () => {
+        GEOM_TYPES.forEach(t => { VISIBILITY[status][t] = mainCb.checked; });
+        mainCb.indeterminate = false;
+        refreshVisibility();
+        children.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = mainCb.checked; });
+      });
+
+      expander.addEventListener('click', () => {
+        children.classList.toggle('open');
+        expander.classList.toggle('open');
+      });
+
+      group.appendChild(head);
+      group.appendChild(children);
+      layersGroups.appendChild(group);
+    });
+  }
+
+  function setAllVisibility(value) {
+    Object.keys(VISIBILITY).forEach(status => {
+      GEOM_TYPES.forEach(t => { VISIBILITY[status][t] = value; });
+    });
+    refreshVisibility();
+    renderLayersPanel();
+  }
+
+  document.getElementById('layers-all').addEventListener('click', () => setAllVisibility(true));
+  document.getElementById('layers-none').addEventListener('click', () => setAllVisibility(false));
+
+  // ===== Режим администратора =====
+  // Пароль лежит прямо в коде страницы — это не настоящая защита данных,
+  // а простой барьер, чтобы случайный посетитель не менял оформление карты для всех.
+  // Поменяй значение ниже на своё.
+  const ADMIN_PASSWORD = 'club2026';
+  const ADMIN_KEY = 'karta-kluba-admin';
+
+  const adminToggle = document.getElementById('admin-toggle');
+
+  function isAdmin() {
+    return localStorage.getItem(ADMIN_KEY) === 'yes';
+  }
+
+  function applyAdminState() {
+    if (isAdmin()) {
+      adminToggle.textContent = '🔓 Выйти';
+      styleToggle.classList.remove('hidden');
+    } else {
+      adminToggle.textContent = '🔒 Вход';
+      styleToggle.classList.add('hidden');
+      stylePanel.classList.remove('open');
+    }
+  }
+
+  adminToggle.addEventListener('click', () => {
+    if (isAdmin()) {
+      localStorage.removeItem(ADMIN_KEY);
+      applyAdminState();
+      return;
+    }
+    const entered = prompt('Пароль администратора:');
+    if (entered === null) return; // нажали "Отмена"
+    if (entered === ADMIN_PASSWORD) {
+      localStorage.setItem(ADMIN_KEY, 'yes');
+      applyAdminState();
+    } else {
+      alert('Неверный пароль');
+    }
+  });
+
+  applyAdminState();
 </script>
 
 </body>
