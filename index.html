@@ -411,8 +411,27 @@
   </div>
 
   <div class="style-tab-content" data-tab-content="icons">
+    <div class="slider-row">
+      <label><span>Размер значка</span><span id="val-iconSize"></span></label>
+      <input type="range" id="iconSize" min="12" max="96" step="2">
+    </div>
+    <div class="slider-row">
+      <label><span>Цвет значков</span></label>
+      <div class="row-with-color">
+        <select id="iconColorMode" style="flex:1; font-size:12px; padding:3px;">
+          <option value="original">Как в файле</option>
+          <option value="status">По цвету статуса</option>
+          <option value="custom">Свой цвет</option>
+        </select>
+        <input type="color" id="iconColor">
+      </div>
+    </div>
     <div id="icon-rows"></div>
-    <div class="hint">Загрузи свой значок (SVG или PNG, лучше квадратный) для каждого статуса точек — заменит собой цветной кружок. Без значка статус останется кружком выбранного цвета.</div>
+    <div class="hint">
+      Вставь ссылку на файл из Supabase Storage — такой значок увидят все.
+      Кнопка «Файл» — быстрая примерка у себя, в базу не попадёт.
+      Перекраска работает по силуэту, поэтому лучше всего подходит для одноцветных SVG.
+    </div>
   </div>
 
   <div class="actions" style="margin-top:14px;">
@@ -484,6 +503,7 @@
       if (rows.length && rows[0].data) {
         SHARED_COLORS = rows[0].data.colors || null;
         SHARED_LAYER_STYLE = rows[0].data.layerStyle || null;
+        SHARED_ICONS = rows[0].data.icons || {};
       }
     } catch (e) {
       console.warn('Не удалось загрузить общие стили из базы:', e.message, '— используются значения по умолчанию');
@@ -523,7 +543,10 @@
     lineWidth: 3,
     pointRadius: 7,
     pointStrokeColor: '#333333',
-    pointStrokeWidth: 1.5
+    pointStrokeWidth: 1.5,
+    iconSize: 32,              // размер значка в пикселях
+    iconColorMode: 'original', // original | status | custom
+    iconColor: '#333333'       // используется при iconColorMode = custom
   };
   const LAYER_STYLE_KEY = 'karta-kluba-layer-style';
 
@@ -557,6 +580,14 @@
     }
   }
   let ICONS = loadIcons();
+
+  // Значки из общих стилей (ссылки на файлы в Supabase Storage)
+  let SHARED_ICONS = {};
+
+  // Итоговый набор значков: общие из базы + локальные правки поверх (только у админа)
+  function iconSources() {
+    return isAdmin() ? { ...SHARED_ICONS, ...ICONS } : { ...SHARED_ICONS };
+  }
 
   // ===== Видимость: матрица «статус × тип геометрии» =====
   // Позволяет выключить, например, только запланированные точки,
@@ -617,7 +648,7 @@
   function buildLayerFilter(cfg, sublayer) {
     const parts = [buildStatusFilter(cfg.type)];
     if (cfg.type === 'point') {
-      const iconStatuses = Object.keys(ICONS);
+      const iconStatuses = Object.keys(iconSources());
       if (sublayer === 'circle') {
         if (iconStatuses.length) {
           parts.push(['!', ['in', ['to-string', ['get', 'Статус']], ['literal', iconStatuses]]]);
@@ -713,23 +744,71 @@
 
     let loadedData = {};
 
+    function loadImageElement(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        // нужно, чтобы браузер разрешил прочитать пиксели картинки с другого домена
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('не удалось загрузить ' + src));
+        img.src = src;
+      });
+    }
+
+    // Рисуем значок в нужном размере и, если задано, перекрашиваем его в один цвет.
+    // Перекраска идёт по силуэту (по прозрачности), поэтому работает и для SVG, и для PNG.
+    async function makeIconImage(src, sizePx, color) {
+      const img = await loadImageElement(src);
+      const canvas = document.createElement('canvas');
+      canvas.width = sizePx;
+      canvas.height = sizePx;
+      const ctx = canvas.getContext('2d');
+
+      // вписываем картинку в квадрат, сохраняя пропорции
+      const scale = Math.min(sizePx / (img.width || sizePx), sizePx / (img.height || sizePx));
+      const w = (img.width || sizePx) * scale;
+      const h = (img.height || sizePx) * scale;
+      ctx.drawImage(img, (sizePx - w) / 2, (sizePx - h) / 2, w, h);
+
+      if (color) {
+        ctx.globalCompositeOperation = 'source-in';
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, sizePx, sizePx);
+      }
+      return ctx.getImageData(0, 0, sizePx, sizePx);
+    }
+
+    function iconColorFor(status) {
+      if (LAYER_STYLE.iconColorMode === 'status') {
+        return STATUS_COLORS[status] || STATUS_COLORS['default'];
+      }
+      if (LAYER_STYLE.iconColorMode === 'custom') {
+        return LAYER_STYLE.iconColor;
+      }
+      return null; // original — оставляем как есть
+    }
+
     async function registerIconImages() {
-      const entries = Object.entries(ICONS);
-      await Promise.all(entries.map(([status, dataUrl]) => {
+      const entries = Object.entries(iconSources());
+      const size = Math.max(8, Math.round(LAYER_STYLE.iconSize || 32));
+
+      await Promise.all(entries.map(async ([status, src]) => {
         const imgId = 'icon-' + status;
-        if (map.hasImage(imgId)) return Promise.resolve();
-        return new Promise((resolve) => {
-          const img = new Image();
-          img.onload = () => {
-            try {
-              if (!map.hasImage(imgId)) map.addImage(imgId, img);
-            } catch (e) { console.warn('Не удалось добавить значок для', status, e); }
-            resolve();
-          };
-          img.onerror = () => { console.warn('Не удалось загрузить значок для', status); resolve(); };
-          img.src = dataUrl;
-        });
+        try {
+          const imageData = await makeIconImage(src, size, iconColorFor(status));
+          if (map.hasImage(imgId)) map.removeImage(imgId);
+          map.addImage(imgId, imageData);
+        } catch (e) {
+          console.warn('Значок для статуса «' + status + '» не применён:', e.message);
+        }
       }));
+
+      // Убираем значки статусов, которые больше не используются
+      Object.keys(SHARED_ICONS).concat(Object.keys(ICONS)).forEach(status => {
+        if (!entries.find(([s]) => s === status) && map.hasImage('icon-' + status)) {
+          map.removeImage('icon-' + status);
+        }
+      });
     }
 
     async function addAllLayers() {
@@ -1050,16 +1129,28 @@
 
   // Выгрузка текущих настроек в формате для вставки в Supabase
   document.getElementById('style-export').addEventListener('click', () => {
-    const payload = JSON.stringify({ colors: STATUS_COLORS, layerStyle: LAYER_STYLE }, null, 2);
+    // В базу идут только ссылки на файлы — локальные картинки (примерка) не выгружаем
+    const icons = {};
+    Object.entries(iconSources()).forEach(([status, src]) => {
+      if (typeof src === 'string' && src.startsWith('http')) icons[status] = src;
+    });
+
+    const skipped = Object.keys(iconSources()).length - Object.keys(icons).length;
+    const payload = JSON.stringify({ colors: STATUS_COLORS, layerStyle: LAYER_STYLE, icons }, null, 2);
+
+    const note = skipped
+      ? '\n\nВнимание: ' + skipped + ' значок(ов) загружены как файл и в базу не попадут. Чтобы они стали общими, загрузи их в Storage и вставь ссылку.'
+      : '';
+
     navigator.clipboard.writeText(payload).then(
-      () => alert('JSON скопирован в буфер обмена.\n\nОткрой в Supabase: Table Editor → map_style → строка id = 1 → поле data → вставь и сохрани.\nПосле этого новые стили увидят все.'),
+      () => alert('JSON скопирован в буфер обмена.\n\nОткрой в Supabase: Table Editor → map_style → строка id = 1 → поле data → вставь и сохрани.\nПосле этого новые стили увидят все.' + note),
       () => window.prompt('Скопируй этот текст и вставь в Supabase (Table Editor → map_style → data):', payload)
     );
   });
 
   // --- Параметры геометрии: прозрачность, толщины, обводки ---
-  const SLIDER_IDS = ['polygonFillOpacity', 'polygonOutlineWidth', 'lineWidth', 'pointRadius', 'pointStrokeWidth'];
-  const COLOR_IDS = ['polygonOutlineColor', 'pointStrokeColor'];
+  const SLIDER_IDS = ['polygonFillOpacity', 'polygonOutlineWidth', 'lineWidth', 'pointRadius', 'pointStrokeWidth', 'iconSize'];
+  const COLOR_IDS = ['polygonOutlineColor', 'pointStrokeColor', 'iconColor'];
 
   function formatSliderValue(id, value) {
     if (id === 'polygonFillOpacity') return Math.round(value * 100) + '%';
@@ -1076,7 +1167,11 @@
         LAYER_STYLE[id] = parseFloat(el.value);
         if (valEl) valEl.textContent = formatSliderValue(id, LAYER_STYLE[id]);
         saveLayerStyle(LAYER_STYLE);
-        if (typeof repaintLayers === 'function') repaintLayers();
+        if (id === 'iconSize') {
+          if (typeof rebuildIconLayers === 'function') rebuildIconLayers();
+        } else if (typeof repaintLayers === 'function') {
+          repaintLayers();
+        }
       };
     });
     COLOR_IDS.forEach(id => {
@@ -1085,9 +1180,21 @@
       el.oninput = () => {
         LAYER_STYLE[id] = el.value;
         saveLayerStyle(LAYER_STYLE);
-        if (typeof repaintLayers === 'function') repaintLayers();
+        if (id === 'iconColor') {
+          if (typeof rebuildIconLayers === 'function') rebuildIconLayers();
+        } else if (typeof repaintLayers === 'function') {
+          repaintLayers();
+        }
       };
     });
+
+    const modeEl = document.getElementById('iconColorMode');
+    modeEl.value = LAYER_STYLE.iconColorMode || 'original';
+    modeEl.onchange = () => {
+      LAYER_STYLE.iconColorMode = modeEl.value;
+      saveLayerStyle(LAYER_STYLE);
+      if (typeof rebuildIconLayers === 'function') rebuildIconLayers();
+    };
   }
 
   // --- Значки для точек ---
@@ -1105,7 +1212,14 @@
   function renderIconRows() {
     iconRowsEl.innerHTML = '';
     const statuses = Object.keys(STATUS_COLORS).filter(s => s !== 'default');
+    const sources = iconSources();
+
     statuses.forEach(status => {
+      const wrap = document.createElement('div');
+      wrap.style.borderTop = '1px solid #f0f0f0';
+      wrap.style.paddingTop = '6px';
+      wrap.style.marginTop = '6px';
+
       const row = document.createElement('div');
       row.className = 'icon-row';
 
@@ -1114,10 +1228,10 @@
       label.textContent = status;
 
       let preview;
-      if (ICONS[status]) {
+      if (sources[status]) {
         preview = document.createElement('img');
         preview.className = 'icon-preview';
-        preview.src = ICONS[status];
+        preview.src = sources[status];
       } else {
         preview = document.createElement('div');
         preview.className = 'icon-preview';
@@ -1125,7 +1239,8 @@
 
       const uploadBtn = document.createElement('label');
       uploadBtn.className = 'icon-upload-btn';
-      uploadBtn.textContent = ICONS[status] ? 'Заменить' : 'Загрузить';
+      uploadBtn.textContent = 'Файл';
+      uploadBtn.title = 'Локальная примерка — в базу не попадёт';
       const fileInput = document.createElement('input');
       fileInput.type = 'file';
       fileInput.accept = '.svg,.png,.jpg,.jpeg,.webp,image/*';
@@ -1149,13 +1264,14 @@
       row.appendChild(preview);
       row.appendChild(uploadBtn);
 
-      if (ICONS[status]) {
+      if (sources[status]) {
         const clearBtn = document.createElement('button');
         clearBtn.className = 'icon-clear';
         clearBtn.textContent = '✕';
         clearBtn.title = 'Убрать значок (вернуть кружок)';
         clearBtn.addEventListener('click', async () => {
           delete ICONS[status];
+          delete SHARED_ICONS[status];
           saveIcons(ICONS);
           if (typeof rebuildIconLayers === 'function') await rebuildIconLayers();
           renderIconRows();
@@ -1163,7 +1279,29 @@
         row.appendChild(clearBtn);
       }
 
-      iconRowsEl.appendChild(row);
+      // Поле для ссылки на файл в Supabase Storage — именно она попадёт в базу
+      const urlInput = document.createElement('input');
+      urlInput.type = 'text';
+      urlInput.placeholder = 'Ссылка на значок (Storage)';
+      urlInput.style.cssText = 'width:100%; margin-top:4px; border:1px solid #ddd; border-radius:4px; padding:3px 5px; font-size:11px;';
+      const currentUrl = sources[status] || '';
+      urlInput.value = currentUrl.startsWith('http') ? currentUrl : '';
+      urlInput.addEventListener('change', async () => {
+        const v = urlInput.value.trim();
+        if (v) {
+          SHARED_ICONS[status] = v;
+          delete ICONS[status]; // ссылка важнее локальной примерки
+          saveIcons(ICONS);
+        } else {
+          delete SHARED_ICONS[status];
+        }
+        if (typeof rebuildIconLayers === 'function') await rebuildIconLayers();
+        renderIconRows();
+      });
+
+      wrap.appendChild(row);
+      wrap.appendChild(urlInput);
+      iconRowsEl.appendChild(wrap);
     });
   }
 
@@ -1296,14 +1434,14 @@
   adminToggle.addEventListener('click', () => {
     if (isAdmin()) {
       localStorage.removeItem(ADMIN_KEY);
-      applyAdminState();
+      location.reload(); // перечитываем общие стили без локальных правок
       return;
     }
     const entered = prompt('Пароль администратора:');
     if (entered === null) return; // нажали "Отмена"
     if (entered === ADMIN_PASSWORD) {
       localStorage.setItem(ADMIN_KEY, 'yes');
-      applyAdminState();
+      location.reload();
     } else {
       alert('Неверный пароль');
     }
